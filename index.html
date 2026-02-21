@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Modern Reminder Loop</title>
+
+<style>
+:root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --accent: #3b82f6;
+    --text: #f1f5f9;
+    --box: #1e293b;
+}
+
+body {
+    margin: 0;
+    font-family: "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+}
+
+/* DISPLAY AREA */
+#displayContainer {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 0.8s ease;
+    padding: 40px;
+}
+
+#displayBox {
+    width: 100%;
+    max-width: 1200px;
+    background: var(--box);
+    border-radius: 12px;
+    padding: 30px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+}
+
+#display {
+    display: grid;
+    gap: 20px;
+}
+
+.reminder-block {
+    background: #334155;
+    padding: 15px;
+    border-radius: 8px;
+    word-wrap: break-word;
+}
+
+/* SIDE PANEL */
+#panel {
+    width: 400px;
+    background: var(--panel);
+    padding: 20px;
+    box-shadow: -4px 0 20px rgba(0,0,0,0.4);
+    transform: translateX(100%);
+    transition: transform 0.3s ease;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+}
+
+#panel.open {
+    transform: translateX(0);
+}
+
+#toggleBtn {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    background: var(--accent);
+    border: none;
+    color: white;
+    padding: 10px 16px;
+    cursor: pointer;
+    border-radius: 6px;
+}
+
+#closeBtn {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    background: none;
+    border: none;
+    color: white;
+    font-size: 18px;
+    cursor: pointer;
+}
+
+/* Toolbar */
+.toolbar {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.toolbar button,
+.toolbar select,
+.toolbar input[type="color"] {
+    padding: 5px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+/* Editor */
+.editor {
+    background: white;
+    color: black;
+    height: 140px;
+    overflow-y: auto;
+    padding: 10px;
+    border-radius: 6px;
+    outline: none;
+    margin-bottom: 10px;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+}
+
+/* Scrollable reminder list */
+#reminderList {
+    flex: 1;
+    overflow-y: auto;
+    margin-top: 10px;
+    border-top: 1px solid #444;
+    padding-top: 10px;
+}
+
+.list-item {
+    background: #334155;
+    padding: 8px;
+    margin-bottom: 8px;
+    border-radius: 6px;
+}
+
+.list-buttons {
+    margin-top: 6px;
+}
+
+.list-buttons button {
+    margin-right: 6px;
+}
+
+button.action {
+    background: var(--accent);
+    color: white;
+    padding: 6px 10px;
+    border-radius: 4px;
+    margin-top: 5px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="displayContainer" 
+     onmouseenter="pauseLoop()" 
+     onmouseleave="resumeLoop()">
+    <div id="displayBox">
+        <div id="display"></div>
+    </div>
+</div>
+
+<button id="toggleBtn" onclick="togglePanel()">Edit</button>
+
+<div id="panel">
+    <button id="closeBtn" onclick="togglePanel()">✕</button>
+    <h3>Reminder Editor</h3>
+
+    <div class="toolbar">
+    <button onclick="format('bold')"><b>B</b></button>
+
+    <!-- Alignment buttons -->
+    <button title="Align Left" onclick="format('justifyLeft')">≡</button>
+    <button title="Align Center" onclick="format('justifyCenter')">≣</button>
+    <button title="Align Right" onclick="format('justifyRight')">≢</button>
+
+    <select onchange="format('fontName', this.value)">
+        <option value="">Font</option>
+        <option>Segoe UI</option>
+        <option>Arial</option>
+        <option>Georgia</option>
+        <option>Courier New</option>
+    </select>
+
+    <select onchange="format('fontSize', this.value)">
+        <option value="">Size</option>
+        <option value="3">Normal</option>
+        <option value="4">Medium</option>
+        <option value="5">Large</option>
+        <option value="6">X-Large</option>
+    </select>
+
+    <input type="color" onchange="format('foreColor', this.value)">
+    <button onclick="format('insertUnorderedList')">• List</button>
+</div>
+
+
+    <div id="editor" class="editor" contenteditable="true"></div>
+    <input type="hidden" id="editIndex">
+    <button class="action" onclick="saveReminder()">Save</button>
+
+    <hr>
+
+    <label>Interval (seconds)</label>
+    <input type="number" id="intervalInput" min="3" value="10">
+    <button class="action" onclick="updateInterval()">Update</button>
+
+    <label>Reminders Per Page</label>
+    <input type="number" id="perPageInput" min="1" max="50" value="15">
+    <button class="action" onclick="updatePerPage()">Apply</button>
+
+    <hr>
+
+    <h4>Reminders</h4>
+    <div id="reminderList"></div>
+
+    <hr>
+
+    <button class="action" onclick="exportReminders()">Export JSON</button>
+    <input type="file" accept=".json" onchange="importReminders(event)">
+</div>
+
+<script>
+let reminders = JSON.parse(localStorage.getItem("reminders")) || [];
+let intervalTime = 10000;
+let perPage = 15;
+let currentSet = 0;
+let loop;
+
+const display = document.getElementById("display");
+const displayContainer = document.getElementById("displayContainer");
+
+function togglePanel() {
+    document.getElementById("panel").classList.toggle("open");
+}
+
+function format(command, value = null) {
+    document.execCommand(command, false, value);
+}
+
+function saveReminder() {
+    const editor = document.getElementById("editor");
+    const editIndex = document.getElementById("editIndex").value;
+
+    if (!editor.innerHTML.trim()) return;
+
+    if (editIndex === "") {
+        reminders.push(editor.innerHTML);
+    } else {
+        reminders[editIndex] = editor.innerHTML;
+    }
+
+    localStorage.setItem("reminders", JSON.stringify(reminders));
+    editor.innerHTML = "";
+    document.getElementById("editIndex").value = "";
+    renderList();
+}
+
+function renderList() {
+    const list = document.getElementById("reminderList");
+    list.innerHTML = "";
+
+    reminders.forEach((r, i) => {
+        const div = document.createElement("div");
+        div.className = "list-item";
+        div.innerHTML = `
+            <div>${r}</div>
+            <div class="list-buttons">
+                <button onclick="editReminder(${i})">Edit</button>
+                <button onclick="deleteReminder(${i})">Delete</button>
+            </div>
+        `;
+        list.appendChild(div);
+    });
+}
+
+function editReminder(i) {
+    document.getElementById("editor").innerHTML = reminders[i];
+    document.getElementById("editIndex").value = i;
+}
+
+function deleteReminder(i) {
+    reminders.splice(i, 1);
+    localStorage.setItem("reminders", JSON.stringify(reminders));
+    renderList();
+}
+
+function updateInterval() {
+    intervalTime = document.getElementById("intervalInput").value * 1000;
+    startLoop();
+}
+
+function updatePerPage() {
+    perPage = parseInt(document.getElementById("perPageInput").value);
+    startLoop();
+}
+
+function showSet() {
+    displayContainer.style.opacity = 0;
+
+    setTimeout(() => {
+        display.innerHTML = "";
+        display.style.gridTemplateColumns = 
+            `repeat(auto-fit, minmax(${100 / Math.min(perPage,4)}%, 1fr))`;
+
+        const start = currentSet * perPage;
+        const slice = reminders.slice(start, start + perPage);
+
+        slice.forEach(r => {
+            const div = document.createElement("div");
+            div.className = "reminder-block";
+            div.innerHTML = r;
+            display.appendChild(div);
+        });
+
+        currentSet++;
+        if (currentSet * perPage >= reminders.length) currentSet = 0;
+
+        displayContainer.style.opacity = 1;
+    }, 500);
+}
+
+function startLoop() {
+    clearInterval(loop);
+    showSet();
+    loop = setInterval(showSet, intervalTime);
+}
+
+function pauseLoop() {
+    clearInterval(loop);
+}
+
+function resumeLoop() {
+    startLoop();
+}
+
+function exportReminders() {
+    const blob = new Blob([JSON.stringify(reminders)], {type:"application/json"});
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "reminders.json";
+    link.click();
+}
+
+function importReminders(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = e => {
+        reminders = JSON.parse(e.target.result);
+        localStorage.setItem("reminders", JSON.stringify(reminders));
+        renderList();
+        startLoop();
+    };
+    reader.readAsText(file);
+}
+
+renderList();
+startLoop();
+</script>
+
+</body>
+</html>
